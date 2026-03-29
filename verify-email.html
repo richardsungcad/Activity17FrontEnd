@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Email Verification - Tools Pro</title>
+    <link rel="stylesheet" href="css/style.css">
+    <style>
+        .verification-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+
+        .verification-card {
+            background: white;
+            padding: 40px;
+            border-radius: 10px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+            max-width: 500px;
+            width: 90%;
+            text-align: center;
+        }
+
+        .verification-card h1 {
+            color: #333;
+            margin-bottom: 15px;
+        }
+
+        .verification-card p {
+            color: #666;
+            margin-bottom: 25px;
+            line-height: 1.6;
+        }
+
+        .verification-form {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .verification-form input {
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+            font-family: 'Courier New', monospace;
+        }
+
+        .verification-form input:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 5px rgba(102, 126, 234, 0.5);
+        }
+
+        .verify-btn {
+            background-color: #667eea;
+            color: white;
+            padding: 12px;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+
+        .verify-btn:hover {
+            background-color: #764ba2;
+        }
+
+        .verify-btn:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+
+        .info-message {
+            background-color: #f0f5ff;
+            border-left: 4px solid #667eea;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+            text-align: left;
+        }
+
+        .resend-link {
+            margin-top: 20px;
+            font-size: 14px;
+        }
+
+        .resend-link a {
+            color: #667eea;
+            text-decoration: none;
+            cursor: pointer;
+        }
+
+        .resend-link a:hover {
+            text-decoration: underline;
+        }
+
+        .back-link {
+            margin-top: 20px;
+        }
+
+        .back-link a {
+            color: #667eea;
+            text-decoration: none;
+            font-size: 14px;
+        }
+
+        .back-link a:hover {
+            text-decoration: underline;
+        }
+
+        .loading-spinner {
+            display: none;
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 15px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .success-message {
+            display: none;
+            color: #28a745;
+            font-weight: bold;
+            margin-bottom: 15px;
+        }
+
+        .error-message {
+            display: none;
+            color: #dc3545;
+            font-weight: bold;
+            margin-bottom: 15px;
+        }
+    </style>
+</head>
+<body>
+    <div class="verification-container">
+        <div class="verification-card">
+            <h1>Verify Your Email</h1>
+            <p>We've sent a verification link to your email address. Enter the token below to verify your account.</p>
+
+            <div id="successMessage" class="success-message"></div>
+            <div id="errorMessage" class="error-message"></div>
+
+            <div class="info-message" id="emailDisplay"></div>
+
+            <div class="loading-spinner" id="loadingSpinner"></div>
+
+            <div class="resend-link">
+                Don't see the email?<br>
+                <a onclick="resendVerification()">Resend verification email</a>
+            </div>
+
+            <div class="back-link">
+                <a href="register.html">Back to Registration</a> | <a href="login.html">Go to Login</a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:5000/api';
+        let userEmail = null;
+
+        // Extract email from URL parameters
+        window.addEventListener('DOMContentLoaded', function() {
+            const urlParams = new URLSearchParams(window.location.search);
+            userEmail = urlParams.get('email');
+            const token = urlParams.get('token');
+
+            // If token is present, auto-verify immediately
+            if (token && userEmail) {
+                autoVerifyEmail(token, userEmail);
+            } else if (userEmail) {
+                // Show email if present but no token
+                document.getElementById('emailDisplay').innerHTML = 
+                    `<strong>Email:</strong> ${escapeHtml(userEmail)}<br>
+                    <small>If this is not your email, please <a href="register.html">sign up again</a>.</small>`;
+            }
+        });
+
+        // Auto-verify when token is in URL
+        async function autoVerifyEmail(token, email) {
+            const spinner = document.getElementById('loadingSpinner');
+            const heading = document.querySelector('.verification-card h1');
+            const description = document.querySelector('.verification-card > p');
+
+            spinner.style.display = 'block';
+
+            heading.innerHTML = 'Verifying Your Email...';
+            description.innerHTML = 'Please wait while we verify your email address.';
+
+            console.log('Starting auto-verification...');
+            console.log('Token:', token);
+            console.log('Email:', email);
+            console.log('API URL:', API_URL);
+
+            try {
+                // Create abort controller with 15 second timeout
+                const controller = new AbortController();
+                const timeout = setTimeout(() => controller.abort(), 15000);
+
+                const verifyUrl = `${API_URL}/auth/verify-email/${token}?email=${encodeURIComponent(email)}`;
+                console.log('Calling API:', verifyUrl);
+
+                const response = await fetch(verifyUrl, {
+                    method: 'GET',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    signal: controller.signal
+                });
+
+                clearTimeout(timeout);
+
+                console.log('Response status:', response.status);
+                const data = await response.json();
+                console.log('Response data:', data);
+
+                if (!response.ok) {
+                    showError(data.message || 'Email verification failed. Please try again.');
+                    heading.innerHTML = 'Verification Failed';
+                    description.innerHTML = 'The verification link may have expired or is invalid.';
+                    spinner.style.display = 'none';
+                    return;
+                }
+
+                showSuccess('Email verified successfully!');
+                heading.innerHTML = 'Email Verified!';
+                description.innerHTML = 'Your email has been verified. Redirecting to dashboard...';
+                
+                console.log('Verification successful! Redirecting to dashboard...');
+
+                setTimeout(() => {
+                    console.log('Redirecting now...');
+                    window.location.href = './dashboard.html';
+                }, 2000);
+
+            } catch (error) {
+                console.error('Verification error:', error);
+                if (error.name === 'AbortError') {
+                    showError('Request timed out. The server may be unavailable.');
+                    heading.innerHTML = 'Verification Timeout';
+                    description.innerHTML = 'The verification request took too long. Please try again.';
+                } else {
+                    showError('An error occurred: ' + error.message);
+                    heading.innerHTML = 'Verification Error';
+                    description.innerHTML = 'An error occurred while verifying your email. Please try again.';
+                }
+                spinner.style.display = 'none';
+            }
+        }
+
+        // Note: Form submission handler removed since verification form is no longer displayed
+        // Auto-verification via URL parameters is the primary method
+
+        // Note: Manual verifyEmail function removed since form submission is no longer supported
+
+        async function resendVerification() {
+            if (!userEmail) {
+                showError('Email is required.');
+                return;
+            }
+
+            const spinner = document.getElementById('loadingSpinner');
+            spinner.style.display = 'block';
+
+            try {
+                const response = await fetch(`${API_URL}/auth/resend-verification`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        email: userEmail
+                    })
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    showError(data.message || 'Failed to resend verification email');
+                    return;
+                }
+
+                showSuccess('Verification email sent! Check your inbox.');
+
+            } catch (error) {
+                console.error('Resend error:', error);
+                showError('An error occurred. Please try again.');
+            } finally {
+                spinner.style.display = 'none';
+            }
+        }
+
+        function showSuccess(message) {
+            const successDiv = document.getElementById('successMessage');
+            const errorDiv = document.getElementById('errorMessage');
+            successDiv.innerHTML = message;
+            successDiv.style.display = 'block';
+            errorDiv.style.display = 'none';
+        }
+
+        function showError(message) {
+            const errorDiv = document.getElementById('errorMessage');
+            const successDiv = document.getElementById('successMessage');
+            errorDiv.innerHTML = message;
+            errorDiv.style.display = 'block';
+            successDiv.style.display = 'none';
+        }
+
+        function escapeHtml(text) {
+            const map = {
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#039;'
+            };
+            return text.replace(/[&<>"']/g, m => map[m]);
+        }
+    </script>
+</body>
+</html>
